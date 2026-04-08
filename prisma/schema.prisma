@@ -1,0 +1,608 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum DocumentFileType {
+  PDF
+  DOCX
+}
+
+enum ParseMode {
+  PDF_TEXT
+  PDF_SCANNED
+  DOCX_NATIVE
+}
+
+enum DocumentStatus {
+  UPLOADED
+  PARSING
+  READY
+  FAILED
+}
+
+enum SourceSpanKind {
+  NATIVE_TEXT
+  OCR_TEXT
+}
+
+enum WarningSeverity {
+  INFO
+  CAUTION
+  CRITICAL
+}
+
+enum WarningCode {
+  PARSE_WEAK
+  OCR_REQUIRED
+  OCR_WEAK
+  VISUAL_LOSS
+  FORMULA_HEAVY
+  TABLE_LOSS
+  INCOMPLETE_PARSE
+  EXAM_PROFILE_WEAK
+  UNSUPPORTED_CLAIM
+  DIAGRAM_HEAVY
+  MULTI_COLUMN_ORDER
+  HANDWRITING_NOISE
+  DOCX_VISUAL_LOSS
+}
+
+enum OCRBlockType {
+  HEADING
+  PARAGRAPH
+  LIST
+  TABLE
+  UNKNOWN
+}
+
+enum NoteMode {
+  CRAM
+  STANDARD
+  MASTERY
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum PassName {
+  EXTRACT
+  PRIORITIZE
+  DRAFT
+  VERIFY
+}
+
+enum CitationStrength {
+  STRONG
+  PARTIAL
+  WEAK
+}
+
+enum PlanCode {
+  FREE
+  STUDENT
+  STUDENT_PRO
+  TEACHER
+}
+
+enum BillingProvider {
+  NONE
+  STRIPE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum PasswordCredentialStatus {
+  ACTIVE
+  RESET_REQUIRED
+  DISABLED
+}
+
+enum AuthSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum ShareLinkVisibility {
+  PRIVATE
+  LINK
+  PUBLIC
+}
+
+enum AssetKind {
+  ORIGINAL_UPLOAD
+  DERIVED_MARKDOWN
+  EXPORTED_NOTE_PACK
+  PREVIEW
+  EXAM_PROFILE
+}
+
+enum NotePackStatus {
+  DRAFT
+  VERIFIED
+  PUBLISHED
+}
+
+model User {
+  id                  String            @id @default(cuid())
+  email               String            @unique
+  name                String?
+  memberships         Membership[]
+  uploadedDocuments   Document[]        @relation("UploadedDocuments")
+  createdExamProfiles ExamProfile[]     @relation("CreatedExamProfiles")
+  requestedNoteJobs   NoteJob[]         @relation("RequestedNoteJobs")
+  createdNotePacks    NotePack[]        @relation("CreatedNotePacks")
+  billingCustomers    BillingCustomer[]
+  createdShareLinks   ShareLink[]       @relation("CreatedShareLinks")
+  passwordCredential  PasswordCredential?
+  authSessions        AuthSession[]
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+}
+
+model Workspace {
+  id                 String              @id @default(cuid())
+  slug               String              @unique
+  name               String
+  memberships        Membership[]
+  documents          Document[]
+  noteJobs           NoteJob[]
+  notePacks          NotePack[]
+  examProfiles       ExamProfile[]
+  subscriptions      Subscription[]
+  billingCustomer    BillingCustomer?
+  usageLedger        UsageLedger[]
+  publishedNotePacks PublishedNotePack[]
+  shareLinks         ShareLink[]
+  authSessions       AuthSession[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model Membership {
+  id          String         @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        MembershipRole
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime       @default(now())
+
+  @@unique([userId, workspaceId])
+}
+
+model PasswordCredential {
+  id           String                   @id @default(cuid())
+  userId       String                   @unique
+  passwordHash String
+  status       PasswordCredentialStatus @default(ACTIVE)
+  user         User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+}
+
+model AuthSession {
+  id          String            @id @default(cuid())
+  userId      String
+  workspaceId String?
+  tokenHash   String            @unique
+  status      AuthSessionStatus @default(ACTIVE)
+  expiresAt   DateTime
+  lastSeenAt  DateTime?
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace?        @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model Document {
+  id                String           @id @default(cuid())
+  workspaceId       String
+  uploadedById      String?
+  title             String
+  filename          String
+  mimeType          String
+  fileType          DocumentFileType
+  pageCount         Int
+  status            DocumentStatus   @default(UPLOADED)
+  parseMode         ParseMode?
+  parseConfidence   Float?
+  parseQualityScore Float?
+  ocrQualityScore   Float?
+  coverageScore     Float?
+  derivedMarkdown   String?
+  sourceFingerprint String?
+  workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy        User?            @relation("UploadedDocuments", fields: [uploadedById], references: [id], onDelete: SetNull)
+  assets            DocumentAsset[]
+  parsingJobs       ParsingJob[]
+  ocrRuns           OCRRun[]
+  ocrPages          OCRPage[]
+  sourceSpans       SourceSpan[]
+  chunks            DocumentChunk[]
+  warnings          Warning[]
+  noteJobDocuments  NoteJobDocument[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+}
+
+model DocumentAsset {
+  id          String    @id @default(cuid())
+  documentId  String
+  kind        AssetKind
+  storageKey  String
+  contentType String
+  byteSize    Int?
+  checksum    String?
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+}
+
+model ParsingJob {
+  id            String     @id @default(cuid())
+  documentId    String
+  status        JobStatus
+  parseMode     ParseMode?
+  metrics       Json?
+  failureReason String?
+  document      Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ocrRuns       OCRRun[]
+  warnings      Warning[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model OCRRun {
+  id                String      @id @default(cuid())
+  documentId        String
+  parsingJobId      String?
+  status            JobStatus
+  engine            String
+  averageConfidence Float?
+  qualityScore      Float?
+  pagesDetected     Int
+  metadata          Json?
+  document          Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parsingJob        ParsingJob? @relation(fields: [parsingJobId], references: [id], onDelete: SetNull)
+  pages             OCRPage[]
+  warnings          Warning[]
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+}
+
+model OCRPage {
+  id           String      @id @default(cuid())
+  ocrRunId     String
+  documentId   String
+  pageNumber   Int
+  confidence   Float
+  rawText      String?
+  cleanText    String
+  text         String
+  qualityScore Float?
+  warningFlags String[]
+  ocrRun       OCRRun      @relation(fields: [ocrRunId], references: [id], onDelete: Cascade)
+  document     Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  blocks       OCRBlock[]
+  sourceSpans  SourceSpan[]
+  createdAt    DateTime    @default(now())
+
+  @@unique([ocrRunId, pageNumber])
+}
+
+model OCRBlock {
+  id          String       @id @default(cuid())
+  ocrPageId   String
+  pageNumber  Int
+  blockType   OCRBlockType @default(UNKNOWN)
+  rawText     String?
+  text        String
+  confidence  Float
+  boundingBox Json?
+  ocrPage     OCRPage      @relation(fields: [ocrPageId], references: [id], onDelete: Cascade)
+  sourceSpans SourceSpan[]
+  createdAt   DateTime     @default(now())
+}
+
+model SourceSpan {
+  id          String         @id @default(cuid())
+  traceRef    String         @unique
+  documentId  String
+  ocrPageId   String?
+  ocrBlockId  String?
+  pageNumber  Int
+  startOffset Int
+  endOffset   Int
+  text        String
+  confidence  Float
+  kind        SourceSpanKind
+  visualRisk  Boolean        @default(false)
+  document    Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ocrPage     OCRPage?       @relation(fields: [ocrPageId], references: [id], onDelete: SetNull)
+  ocrBlock    OCRBlock?      @relation(fields: [ocrBlockId], references: [id], onDelete: SetNull)
+  citations   Citation[]
+  createdAt   DateTime       @default(now())
+}
+
+model DocumentChunk {
+  id            String    @id @default(cuid())
+  documentId    String
+  chunkIndex    Int
+  headingPath   String[]
+  text          String
+  startPage     Int
+  endPage       Int
+  confidence    Float
+  parseQualityScore Float?
+  coverageScore Float?
+  sourceSpanIds String[]
+  tags          String[]
+  document      Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+
+  @@unique([documentId, chunkIndex])
+}
+
+model NoteJob {
+  id           String            @id @default(cuid())
+  workspaceId  String
+  createdById  String?
+  examProfileId String?
+  mode         NoteMode
+  status       JobStatus
+  providerKind String?
+  modelName    String?
+  totalPages   Int
+  usageCredits Int
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy    User?             @relation("RequestedNoteJobs", fields: [createdById], references: [id], onDelete: SetNull)
+  examProfile  ExamProfile?      @relation(fields: [examProfileId], references: [id], onDelete: SetNull)
+  documents    NoteJobDocument[]
+  passRuns     NotePassRun[]
+  notePacks    NotePack[]
+  warnings     Warning[]
+  usageEntries UsageLedger[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+}
+
+model NoteJobDocument {
+  id         String   @id @default(cuid())
+  noteJobId  String
+  documentId String
+  orderIndex Int
+  noteJob    NoteJob  @relation(fields: [noteJobId], references: [id], onDelete: Cascade)
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([noteJobId, documentId])
+}
+
+model NotePassRun {
+  id         String    @id @default(cuid())
+  noteJobId  String
+  passName   PassName
+  status     JobStatus
+  inputJson  Json
+  outputJson Json
+  metrics    Json?
+  durationMs Int?
+  noteJob    NoteJob   @relation(fields: [noteJobId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+
+  @@unique([noteJobId, passName])
+}
+
+model NotePack {
+  id                String              @id @default(cuid())
+  workspaceId       String
+  noteJobId         String
+  createdById       String?
+  mode              NoteMode
+  status            NotePackStatus      @default(VERIFIED)
+  title             String
+  summary           String?
+  exportMarkdown    String?
+  workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  noteJob           NoteJob             @relation(fields: [noteJobId], references: [id], onDelete: Cascade)
+  createdBy         User?               @relation("CreatedNotePacks", fields: [createdById], references: [id], onDelete: SetNull)
+  sections          NoteSection[]
+  citations         Citation[]
+  warnings          Warning[]
+  publishedNotePack PublishedNotePack?
+  shareLinks        ShareLink[]
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+}
+
+model NoteSection {
+  id              String     @id @default(cuid())
+  notePackId      String
+  orderIndex      Int
+  title           String
+  body            String
+  recallPrompt    String?
+  kind            String
+  importanceScore Float
+  notePack        NotePack   @relation(fields: [notePackId], references: [id], onDelete: Cascade)
+  citations       Citation[]
+  createdAt       DateTime   @default(now())
+
+  @@unique([notePackId, orderIndex])
+}
+
+model Citation {
+  id            String           @id @default(cuid())
+  notePackId    String
+  noteSectionId String
+  sourceSpanId  String
+  claimText     String
+  strength      CitationStrength
+  pageNumber    Int
+  notePack      NotePack         @relation(fields: [notePackId], references: [id], onDelete: Cascade)
+  noteSection   NoteSection      @relation(fields: [noteSectionId], references: [id], onDelete: Cascade)
+  sourceSpan    SourceSpan       @relation(fields: [sourceSpanId], references: [id], onDelete: Cascade)
+  createdAt     DateTime         @default(now())
+}
+
+model Warning {
+  id             String          @id @default(cuid())
+  code           WarningCode
+  severity       WarningSeverity
+  message        String
+  pageNumbers    Int[]
+  relatedSpanIds String[]
+  documentId     String?
+  parsingJobId   String?
+  ocrRunId       String?
+  noteJobId      String?
+  notePackId     String?
+  examProfileId  String?
+  document       Document?       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parsingJob     ParsingJob?     @relation(fields: [parsingJobId], references: [id], onDelete: Cascade)
+  ocrRun         OCRRun?         @relation(fields: [ocrRunId], references: [id], onDelete: Cascade)
+  noteJob        NoteJob?        @relation(fields: [noteJobId], references: [id], onDelete: Cascade)
+  notePack       NotePack?       @relation(fields: [notePackId], references: [id], onDelete: Cascade)
+  examProfile    ExamProfile?    @relation(fields: [examProfileId], references: [id], onDelete: Cascade)
+  createdAt      DateTime        @default(now())
+}
+
+model ExamProfile {
+  id                 String             @id @default(cuid())
+  workspaceId        String
+  createdById        String?
+  name               String
+  board              String?
+  description        String?
+  groundedByEvidence Boolean            @default(false)
+  structuredData     Json?
+  workspace          Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy          User?              @relation("CreatedExamProfiles", fields: [createdById], references: [id], onDelete: SetNull)
+  assets             ExamProfileAsset[]
+  noteJobs           NoteJob[]
+  warnings           Warning[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+model ExamProfileAsset {
+  id            String      @id @default(cuid())
+  examProfileId String
+  storageKey    String
+  contentType   String
+  byteSize      Int?
+  checksum      String?
+  examProfile   ExamProfile @relation(fields: [examProfileId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+}
+
+model Plan {
+  code              PlanCode       @id
+  name              String
+  monthlyPriceCents Int
+  jobsPerMonth      Int
+  maxPagesPerJob    Int
+  includedCredits   Int
+  batchUpload       Boolean        @default(false)
+  publishing        Boolean        @default(false)
+  addOnCredits      Int            @default(25)
+  addOnPriceCents   Int            @default(1200)
+  subscriptions     Subscription[]
+  usageEntries      UsageLedger[]
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+}
+
+model BillingCustomer {
+  id                 String           @id @default(cuid())
+  workspaceId        String           @unique
+  userId             String?
+  provider           BillingProvider
+  externalCustomerId String?
+  workspace          Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user               User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subscriptions      Subscription[]
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  workspaceId            String
+  billingCustomerId      String?
+  planCode               PlanCode
+  status                 SubscriptionStatus
+  currentPeriodStart     DateTime
+  currentPeriodEnd       DateTime
+  cancelAtPeriodEnd      Boolean            @default(false)
+  externalSubscriptionId String?
+  workspace              Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  billingCustomer        BillingCustomer?   @relation(fields: [billingCustomerId], references: [id], onDelete: SetNull)
+  plan                   Plan               @relation(fields: [planCode], references: [code], onDelete: Restrict)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+}
+
+model UsageLedger {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  noteJobId    String?
+  planCode     PlanCode
+  creditsDelta Int
+  pageCount    Int
+  jobsConsumed Int       @default(1)
+  description  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  noteJob      NoteJob?  @relation(fields: [noteJobId], references: [id], onDelete: SetNull)
+  plan         Plan      @relation(fields: [planCode], references: [code], onDelete: Restrict)
+  createdAt    DateTime  @default(now())
+}
+
+model ShareLink {
+  id                  String              @id @default(cuid())
+  workspaceId         String
+  notePackId          String
+  publishedNotePackId String?
+  createdById         String?
+  token               String              @unique
+  visibility          ShareLinkVisibility @default(LINK)
+  expiresAt           DateTime?
+  revokedAt           DateTime?
+  workspace           Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  notePack            NotePack            @relation(fields: [notePackId], references: [id], onDelete: Cascade)
+  publishedNotePack   PublishedNotePack?  @relation(fields: [publishedNotePackId], references: [id], onDelete: SetNull)
+  createdBy           User?               @relation("CreatedShareLinks", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt           DateTime            @default(now())
+}
+
+model PublishedNotePack {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  notePackId    String      @unique
+  slug          String      @unique
+  title         String
+  publicSummary String?
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  notePack      NotePack    @relation(fields: [notePackId], references: [id], onDelete: Cascade)
+  shareLinks    ShareLink[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
